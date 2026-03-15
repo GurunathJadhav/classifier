@@ -1,0 +1,61 @@
+server:
+  port: ${APP_PORT:8080}
+
+logging:
+  level:
+    org.springframework.boot.autoconfigure.logging.ConditionEvaluationReportLoggingListener: OFF
+
+spring:
+  application:
+    name: document-classifier
+  config:
+    import: optional:file:../.env[.properties]
+  datasource:
+    url: ${H2_URL:jdbc:h2:mem:classifier;DB_CLOSE_DELAY=-1;MODE=MySQL}
+    driver-class-name: org.h2.Driver
+    username: ${H2_USERNAME:sa}
+    password: ${H2_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    database-platform: org.hibernate.dialect.H2Dialect
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  h2:
+    console:
+      enabled: true
+
+aws:
+  region: ${AWS_REGION:us-east-1}
+  accessKeyId: ${AWS_ACCESS_KEY_ID:}
+  secretAccessKey: ${AWS_SECRET_ACCESS_KEY:}
+  s3:
+    bucket: ${AWS_S3_BUCKET:demo-docs}
+  sns:
+    topicArn: ${AWS_SNS_TOPIC_ARN:arn:aws:sns:us-east-1:000000000000:doc-upload-notifications}
+  textract:
+    callbackTopicArn: ${AWS_TEXTRACT_CALLBACK_TOPIC_ARN:arn:aws:sns:us-east-1:000000000000:textract-callback}
+    roleArn: ${AWS_TEXTRACT_ROLE_ARN:arn:aws:iam::000000000000:role/TextractRole}
+  bedrock:
+    modelId: ${BEDROCK_MODEL_ID:anthropic.claude-v2}
+
+app:
+  aws:
+    enabled: ${APP_AWS_ENABLED:false}
+  bedrock:
+    enabled: ${APP_BEDROCK_ENABLED:false}
+  sns:
+    autoConfirm: ${APP_SNS_AUTOCONFIRM:true}
+  local:
+    s3MockDir: ${APP_LOCAL_S3_DIR:./local-s3}
+  classification:
+    threshold: ${CLASSIFICATION_THRESHOLD:0.8}
+  mysql:
+    enabled: ${APP_MYSQL_ENABLED:false}
+    url: ${MYSQL_URL:jdbc:mysql://localhost:3306/insurance}
+    username: ${MYSQL_USERNAME:demo}
+    password: ${MYSQL_PASSWORD:demo}
+  websocket:
+    topic: /topic/results
