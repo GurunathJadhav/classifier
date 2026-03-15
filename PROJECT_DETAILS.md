@@ -57,6 +57,36 @@ graph TD
 - **Amazon Textract**: High-accuracy OCR for text and form extraction.
 - **Amazon Bedrock**: Generative AI for document classification and complex data extraction.
 
+## 🔑 Environment Variables
+
+Create a `.env` file in the root directory with the following configuration:
+
+```env
+# Application Settings
+APP_PORT=8080
+APP_AWS_ENABLED=true
+APP_BEDROCK_ENABLED=true
+CLASSIFICATION_THRESHOLD=0.8
+
+# AWS Credentials (Use your dummy or real credentials)
+AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY
+AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
+AWS_REGION=us-east-1
+
+# AWS Resources
+AWS_S3_BUCKET=your-document-bucket
+AWS_SNS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:your-topic
+AWS_TEXTRACT_ROLE_ARN=arn:aws:iam::123456789012:role/TextractRole
+
+# Bedrock Settings
+BEDROCK_MODEL_ID=anthropic.claude-v2
+
+# Database Settings
+MYSQL_URL=jdbc:mysql://localhost:3306/your_db
+MYSQL_USERNAME=root
+MYSQL_PASSWORD=your_password
+```
+
 ## ⚙️ Setup Instructions
 
 ### Backend
