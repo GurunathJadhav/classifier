@@ -2,6 +2,7 @@ package com.classifier.service;
 
 import com.classifier.dto.ClassificationResult;
 import com.classifier.dto.ExtractedFields;
+import com.classifier.dto.TextExtractionResult;
 import com.classifier.entity.DocumentJob;
 import com.classifier.entity.DocumentStatus;
 import com.classifier.repository.DocumentJobRepository;
@@ -12,6 +13,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,41 +23,81 @@ public class DocumentJobService {
 
     private final DocumentJobRepository repository;
 
-    public DocumentJob createJob(String fileName, String bucket, String key) {
+    public DocumentJob createJob(
+        String packetId,
+        String packetName,
+        String fileName,
+        String bucket,
+        String key,
+        String queueName
+    ) {
         DocumentJob job = new DocumentJob();
         job.setId(UUID.randomUUID().toString());
+        job.setPacketId(packetId);
+        job.setPacketName(packetName);
         job.setFileName(fileName);
         job.setS3Bucket(bucket);
         job.setS3Key(key);
-        job.setStatus(DocumentStatus.IN_PROGRESS);
+        job.setQueueName(queueName);
+        job.setStatus(DocumentStatus.QUEUED_FOR_CLASSIFICATION);
         return repository.save(job);
     }
 
-    public DocumentJob updateRawText(DocumentJob job, String rawText) {
-        job.setRawText(rawText);
+    public DocumentJob markClassifying(DocumentJob job, String queueName) {
+        job.setQueueName(queueName);
+        job.setStatus(DocumentStatus.CLASSIFYING);
         return repository.save(job);
     }
 
-    public DocumentJob updateClassification(DocumentJob job, ClassificationResult result) {
-        job.setDocumentType(result.documentType());
-        job.setConfidence(result.confidence());
+    public DocumentJob updateExtractionAndClassification(
+        DocumentJob job,
+        TextExtractionResult extractionResult,
+        ClassificationResult classificationResult,
+        double routingScore
+    ) {
+        job.setRawText(extractionResult.text());
+        job.setTextractConfidence(extractionResult.averageConfidence());
+        job.setTotalPages(extractionResult.totalPages());
+        job.setDocumentType(classificationResult.documentType());
+        job.setConfidence(classificationResult.confidence());
+        job.setMatchedKeywords(String.join(", ", classificationResult.matchedKeywords()));
+        job.setRoutingScore(routingScore);
+        return repository.save(job);
+    }
+
+    public DocumentJob queueForAi(DocumentJob job, double routingScore, String queueName) {
+        job.setRoutingScore(routingScore);
+        job.setQueueName(queueName);
+        job.setStatus(DocumentStatus.QUEUED_FOR_AI);
         return repository.save(job);
     }
 
     public DocumentJob updateManualClassification(DocumentJob job, String documentType, String reviewedBy) {
         job.setDocumentType(documentType == null ? null : documentType.trim().toUpperCase());
         job.setConfidence(1.0);
+        job.setRoutingScore(1.0);
         job.setReviewedBy(reviewedBy);
         job.setReviewedAt(Instant.now());
         return repository.save(job);
     }
 
-    public DocumentJob markReview(DocumentJob job) {
+    public DocumentJob markReview(DocumentJob job, double routingScore, String queueName) {
+        job.setRoutingScore(routingScore);
+        job.setQueueName(queueName);
         job.setStatus(DocumentStatus.REVIEW_REQUIRED);
         return repository.save(job);
     }
 
-    public DocumentJob markFailed(DocumentJob job) {
+    public DocumentJob markException(DocumentJob job, double routingScore, String reason, String queueName) {
+        job.setRoutingScore(routingScore);
+        job.setQueueName(queueName);
+        job.setRejectionReason(reason);
+        job.setStatus(DocumentStatus.EXCEPTION);
+        return repository.save(job);
+    }
+
+    public DocumentJob markFailed(DocumentJob job, String reason) {
+        job.setRejectionReason(reason);
         job.setStatus(DocumentStatus.FAILED);
         return repository.save(job);
     }
@@ -65,12 +107,6 @@ public class DocumentJobService {
         job.setRejectionReason(reason);
         job.setReviewedBy(reviewedBy);
         job.setReviewedAt(Instant.now());
-        return repository.save(job);
-    }
-
-    public DocumentJob markWaitingTextract(DocumentJob job, String textractJobId) {
-        job.setStatus(DocumentStatus.WAITING_TEXTRACT);
-        job.setTextractJobId(textractJobId);
         return repository.save(job);
     }
 
@@ -89,8 +125,8 @@ public class DocumentJobService {
         return repository.findById(jobId);
     }
 
-    public Optional<DocumentJob> findByTextractJobId(String textractJobId) {
-        return repository.findByTextractJobId(textractJobId);
+    public List<DocumentJob> findByPacketId(String packetId) {
+        return repository.findByPacketId(packetId);
     }
 
     public Page<DocumentJob> latest(int limit) {
@@ -98,7 +134,9 @@ public class DocumentJobService {
     }
 
     public Page<DocumentJob> reviewQueue(int limit) {
-        return repository.findByStatus(DocumentStatus.REVIEW_REQUIRED,
-            PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "createdAt")));
+        return repository.findByStatus(
+            DocumentStatus.REVIEW_REQUIRED,
+            PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "createdAt"))
+        );
     }
 }

@@ -11,8 +11,11 @@ This project provides an automated pipeline for classifying documents (e.g., Inv
 ```mermaid
 graph TD
     User["User/System"] -->|Uploads Document| S3["AWS S3 Bucket"]
-    S3 -->|Trigger ObjectCreated| SNS["AWS SNS Topic"]
-    SNS -->|Notifications| BE["Spring Boot Backend"]
+    S3 -->|Trigger ObjectCreated| SQS["AWS SQS Upload Queue"]
+    SQS -->|Polled Messages| BE["Spring Boot Backend"]
+    Textract -->|Completion Events| SNS["AWS SNS Topic"]
+    SNS -->|Subscribed To| TQS["AWS SQS Textract Queue"]
+    TQS -->|Polled Messages| BE
     
     subgraph "Backend Processing"
         BE -->|Download| S3
@@ -31,7 +34,7 @@ graph TD
 
 ### Backend
 - **Framework**: Java Spring Boot 3.x
-- **Infrastructure**: AWS SDK for Java (S3, SNS, Textract, Bedrock)
+- **Infrastructure**: AWS SDK for Java (S3, SQS, SNS, Textract, Bedrock)
 - **Database**: MySQL (Production), H2 (Development)
 - **Communication**: WebSockets for real-time updates
 - **Documentation**: Swagger/OpenAPI
@@ -48,12 +51,13 @@ graph TD
 - **Structured Extraction**: Extracts specific fields (e.g., Invoice Number, Date, Policy Holder) based on document type.
 - **Manual Review Workflow**: Documents marked as "UNKNOWN" or requiring high confidence are routed to a manual review queue.
 - **Real-time Dashboard**: Live feed of processing status and results via WebSockets.
-- **AWS Native**: Seamless integration with S3 events and SNS notifications.
+- **AWS Native**: Seamless integration with S3 events, SQS queues, and Textract notifications.
 
 ## ☁️ AWS Services Used
 
 - **Amazon S3**: Storage for raw documents and processed results.
-- **Amazon SNS**: Event-driven architecture for processing new uploads.
+- **Amazon SQS**: Primary event-driven transport for S3 uploads and backend polling.
+- **Amazon SNS**: Required bridge for Textract async completion notifications.
 - **Amazon Textract**: High-accuracy OCR for text and form extraction.
 - **Amazon Bedrock**: Generative AI for document classification and complex data extraction.
 
@@ -75,7 +79,9 @@ AWS_REGION=us-east-1
 
 # AWS Resources
 AWS_S3_BUCKET=your-document-bucket
-AWS_SNS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:your-topic
+AWS_SQS_UPLOAD_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/123456789012/document-classifier-upload
+AWS_SQS_TEXTRACT_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/123456789012/document-classifier-textract
+AWS_TEXTRACT_NOTIFICATION_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:textract-callback
 AWS_TEXTRACT_ROLE_ARN=arn:aws:iam::123456789012:role/TextractRole
 
 # Bedrock Settings

@@ -32,12 +32,16 @@ aws:
   accessKeyId: ${AWS_ACCESS_KEY_ID:}
   secretAccessKey: ${AWS_SECRET_ACCESS_KEY:}
   s3:
-    bucket: ${AWS_S3_BUCKET:demo-docs}
-  sns:
-    topicArn: ${AWS_SNS_TOPIC_ARN:arn:aws:sns:us-east-1:000000000000:doc-upload-notifications}
-  textract:
-    callbackTopicArn: ${AWS_TEXTRACT_CALLBACK_TOPIC_ARN:arn:aws:sns:us-east-1:000000000000:textract-callback}
-    roleArn: ${AWS_TEXTRACT_ROLE_ARN:arn:aws:iam::000000000000:role/TextractRole}
+    bucket: ${AWS_S3_BUCKET:document-intake-classifier}
+  sqs:
+    intakeQueueUrl: ${AWS_SQS_DOCUMENT_INTAKE_QUEUE_URL:}
+    classificationQueueUrl: ${AWS_SQS_DOCUMENT_CLASSIFICATION_QUEUE_URL:}
+    aiQueueUrl: ${AWS_SQS_AI_QUEUE_URL:}
+    humanQueueUrl: ${AWS_SQS_HUMAN_QUEUE_URL:}
+    exceptionQueueUrl: ${AWS_SQS_EXCEPTION_QUEUE_URL:}
+    waitTimeSeconds: ${AWS_SQS_WAIT_TIME_SECONDS:20}
+    visibilityTimeoutSeconds: ${AWS_SQS_VISIBILITY_TIMEOUT_SECONDS:120}
+    maxMessages: ${AWS_SQS_MAX_MESSAGES:10}
   bedrock:
     modelId: ${BEDROCK_MODEL_ID:anthropic.claude-v2}
 
@@ -46,12 +50,19 @@ app:
     enabled: ${APP_AWS_ENABLED:false}
   bedrock:
     enabled: ${APP_BEDROCK_ENABLED:false}
-  sns:
-    autoConfirm: ${APP_SNS_AUTOCONFIRM:true}
+  sqs:
+    initialDelayMs: ${APP_SQS_INITIAL_DELAY_MS:5000}
+    intakePollDelayMs: ${APP_SQS_INTAKE_POLL_DELAY_MS:1000}
+    classificationPollDelayMs: ${APP_SQS_CLASSIFICATION_POLL_DELAY_MS:1000}
+    aiPollDelayMs: ${APP_SQS_AI_POLL_DELAY_MS:1000}
+    humanPollDelayMs: ${APP_SQS_HUMAN_POLL_DELAY_MS:1000}
+    exceptionPollDelayMs: ${APP_SQS_EXCEPTION_POLL_DELAY_MS:1000}
   local:
     s3MockDir: ${APP_LOCAL_S3_DIR:./local-s3}
   classification:
     threshold: ${CLASSIFICATION_THRESHOLD:0.8}
+    aiThreshold: ${CLASSIFICATION_AI_THRESHOLD:0.95}
+    humanThreshold: ${CLASSIFICATION_HUMAN_THRESHOLD:0.90}
   mysql:
     enabled: ${APP_MYSQL_ENABLED:false}
     url: ${MYSQL_URL:jdbc:mysql://localhost:3306/insurance}

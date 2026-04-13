@@ -15,6 +15,7 @@ public class ResultService {
 
     private final PolicyLookupService policyLookupService;
     private final NotificationService notificationService;
+    private final PacketJobService packetJobService;
 
     public DocumentResult build(DocumentJob job) {
         ExtractedFields fields = new ExtractedFields(
@@ -33,15 +34,23 @@ public class ResultService {
 
         return new DocumentResult(
             job.getId(),
+            job.getPacketId(),
+            job.getPacketName(),
             job.getFileName(),
             job.getDocumentType(),
             job.getConfidence() == null ? 0.0 : job.getConfidence(),
+            job.getTextractConfidence() == null ? 0.0 : job.getTextractConfidence(),
+            job.getRoutingScore() == null ? 0.0 : job.getRoutingScore(),
+            job.getTotalPages() == null ? 0 : job.getTotalPages(),
+            job.getQueueName(),
+            job.getMatchedKeywords(),
             job.getStatus().name(),
             job.getRejectionReason(),
             job.getReviewedBy(),
             job.getReviewedAt() == null ? null : job.getReviewedAt().toString(),
             fields,
             policyData,
+            job.getRawText(),
             job.getS3Bucket(),
             job.getS3Key(),
             job.getCreatedAt() == null ? null : job.getCreatedAt().toString(),
@@ -50,6 +59,9 @@ public class ResultService {
     }
 
     public DocumentResult buildAndNotify(DocumentJob job) {
+        if (job.getPacketId() != null && !job.getPacketId().isBlank()) {
+            packetJobService.refreshFromDocuments(job.getPacketId());
+        }
         DocumentResult result = build(job);
         notificationService.pushResult(result);
         return result;

@@ -6,10 +6,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -44,6 +49,47 @@ public class S3DocumentService {
         }
     }
 
+    public void upload(String bucket, String key, byte[] content, String contentType) {
+        if (!awsEnabled) {
+            writeToLocal(key, content);
+            return;
+        }
+
+        s3Client.putObject(
+            PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .contentType(contentType)
+                .build(),
+            software.amazon.awssdk.core.sync.RequestBody.fromBytes(content)
+        );
+    }
+
+    public void copy(String bucket, String sourceKey, String targetKey) {
+        if (!awsEnabled) {
+            writeToLocal(targetKey, readFromLocal(sourceKey));
+            return;
+        }
+
+        s3Client.copyObject(CopyObjectRequest.builder()
+            .copySource(bucket + "/" + encodeKey(sourceKey))
+            .destinationBucket(bucket)
+            .destinationKey(targetKey)
+            .build());
+    }
+
+    public void delete(String bucket, String key) {
+        if (!awsEnabled) {
+            deleteLocal(key);
+            return;
+        }
+
+        s3Client.deleteObject(DeleteObjectRequest.builder()
+            .bucket(bucket)
+            .key(key)
+            .build());
+    }
+
     private byte[] readFromLocal(String key) {
         try {
             Path base = Path.of(localS3Dir).toAbsolutePath();
@@ -60,5 +106,35 @@ public class S3DocumentService {
             log.error("Failed to read local mock file for key {}", key, e);
             throw new IllegalStateException("Local file read failed", e);
         }
+    }
+
+    private void writeToLocal(String key, byte[] content) {
+        try {
+            Path base = Path.of(localS3Dir).toAbsolutePath();
+            Path filePath = base.resolve(key.replace("/", System.getProperty("file.separator"))).normalize();
+            if (!filePath.startsWith(base)) {
+                throw new IllegalStateException("Invalid local path");
+            }
+            Files.createDirectories(filePath.getParent());
+            Files.write(filePath, content);
+        } catch (IOException e) {
+            throw new IllegalStateException("Local file write failed", e);
+        }
+    }
+
+    private void deleteLocal(String key) {
+        try {
+            Path base = Path.of(localS3Dir).toAbsolutePath();
+            Path filePath = base.resolve(key.replace("/", System.getProperty("file.separator"))).normalize();
+            if (filePath.startsWith(base)) {
+                Files.deleteIfExists(filePath);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Local file delete failed", e);
+        }
+    }
+
+    private String encodeKey(String key) {
+        return URLEncoder.encode(key, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }

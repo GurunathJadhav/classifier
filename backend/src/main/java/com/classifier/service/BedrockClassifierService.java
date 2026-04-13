@@ -12,10 +12,15 @@ import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import software.amazon.awssdk.services.bedrockruntime.model.InvokeModelRequest;
 import software.amazon.awssdk.services.bedrockruntime.model.InvokeModelResponse;
 
+import java.util.List;
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class BedrockClassifierService {
+
+    private static final int MAX_TEXT_CHARS = 3000;
 
     private final BedrockRuntimeClient bedrockClient;
     private final ObjectMapper objectMapper;
@@ -31,15 +36,32 @@ public class BedrockClassifierService {
 
     public ClassificationResult classify(String text) {
         if (!bedrockEnabled || !awsEnabled) {
-            return new ClassificationResult("UNKNOWN", 0.0);
+            return new ClassificationResult("UNKNOWN", 0.0, List.of());
         }
 
         try {
-            String prompt = "Classify this document into one label: INSURANCE_POLICY, CLAIMS_DOCUMENT, MEDICAL_REPORT, INVOICE, ID_PROOF, UNKNOWN. "
-                + "Return only the label. Text: " + text.substring(0, Math.min(text.length(), 1200));
+            String truncated = text.length() > MAX_TEXT_CHARS ? text.substring(0, MAX_TEXT_CHARS) : text;
 
-            String payload = "{\"prompt\":\"" + prompt.replace("\"", "\\\"") + "\"," +
-                "\"max_tokens_to_sample\":10,\"temperature\":0.2}";
+            String instruction =
+                "You are a document classification expert. Read the following document text and classify it.\n\n"
+                + "Choose EXACTLY ONE label from this list:\n"
+                + "  INSURANCE_POLICY  - insurance policies, coverage documents, policy declarations\n"
+                + "  CLAIMS_DOCUMENT   - insurance claims, loss reports, claim forms, adjuster reports\n"
+                + "  MEDICAL_REPORT    - medical records, diagnosis, discharge summaries, lab reports\n"
+                + "  INVOICE           - invoices, bills, receipts, purchase orders, payment documents\n"
+                + "  ID_PROOF          - passports, driver licenses, identity cards, national IDs\n"
+                + "  UNKNOWN           - only if none of the above clearly apply\n\n"
+                + "Respond with ONLY the label, nothing else. No explanation, no punctuation.\n\n"
+                + "Document text:\n" + truncated;
+
+            String prompt = "\n\nHuman: " + instruction + "\n\nAssistant:";
+
+            String payload = objectMapper.writeValueAsString(Map.of(
+                "prompt", prompt,
+                "max_tokens_to_sample", 20,
+                "temperature", 0.0,
+                "stop_sequences", List.of("\n\nHuman:")
+            ));
 
             InvokeModelRequest request = InvokeModelRequest.builder()
                 .modelId(modelId)
@@ -50,30 +72,47 @@ public class BedrockClassifierService {
 
             InvokeModelResponse response = bedrockClient.invokeModel(request);
             String raw = response.body().asUtf8String();
+            log.debug("Bedrock raw response: {}", raw);
+
             JsonNode node = objectMapper.readTree(raw);
-            String label = null;
+            String label = extractLabel(node);
 
-            if (node.has("completion")) {
-                label = node.get("completion").asText();
-            } else if (node.has("content") && node.get("content").isArray() && node.get("content").size() > 0) {
-                JsonNode first = node.get("content").get(0);
-                if (first.has("text")) {
-                    label = first.get("text").asText();
-                }
+            if (label == null || label.isBlank()) {
+                log.warn("Bedrock returned empty label");
+                return new ClassificationResult("UNKNOWN", 0.0, List.of());
             }
 
-            if (label == null) {
-                return new ClassificationResult("UNKNOWN", 0.0);
-            }
+            String normalized = normalizeLabel(label);
+            double confidence = "UNKNOWN".equals(normalized) ? 0.5 : 0.9;
+            log.info("Bedrock classified as: {} (raw='{}')", normalized, label.trim());
+            return new ClassificationResult(normalized, confidence, List.of("bedrock-ai"));
 
-            String normalized = label.trim().replaceAll("[^A-Z_]", "");
-            if (normalized.isBlank()) {
-                normalized = "UNKNOWN";
-            }
-            return new ClassificationResult(normalized, 0.9);
         } catch (Exception e) {
-            log.warn("Bedrock classification failed", e);
-            return new ClassificationResult("UNKNOWN", 0.0);
+            log.warn("Bedrock classification failed: {}", e.getMessage());
+            return new ClassificationResult("UNKNOWN", 0.0, List.of());
         }
+    }
+
+    private String extractLabel(JsonNode node) {
+        if (node.has("completion")) {
+            return node.get("completion").asText();
+        }
+        if (node.has("content") && node.get("content").isArray() && node.get("content").size() > 0) {
+            JsonNode first = node.get("content").get(0);
+            if (first.has("text")) {
+                return first.get("text").asText();
+            }
+        }
+        return null;
+    }
+
+    private String normalizeLabel(String raw) {
+        String upper = raw.trim().toUpperCase();
+        if (upper.contains("INSURANCE_POLICY") || upper.contains("INSURANCE POLICY")) return "INSURANCE_POLICY";
+        if (upper.contains("CLAIMS_DOCUMENT") || upper.contains("CLAIMS DOCUMENT") || upper.contains("CLAIM")) return "CLAIMS_DOCUMENT";
+        if (upper.contains("MEDICAL_REPORT") || upper.contains("MEDICAL REPORT") || upper.contains("MEDICAL")) return "MEDICAL_REPORT";
+        if (upper.contains("INVOICE")) return "INVOICE";
+        if (upper.contains("ID_PROOF") || upper.contains("ID PROOF") || upper.contains("IDENTITY")) return "ID_PROOF";
+        return "UNKNOWN";
     }
 }

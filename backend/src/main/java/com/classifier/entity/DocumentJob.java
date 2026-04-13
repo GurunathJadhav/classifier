@@ -25,13 +25,28 @@ public class DocumentJob {
 
     private String fileName;
 
+    private String packetId;
+
+    private String packetName;
+
     private String s3Bucket;
 
     private String s3Key;
 
+    private String queueName;
+
     private String documentType;
 
     private Double confidence;
+
+    private Double textractConfidence;
+
+    private Double routingScore;
+
+    private Integer totalPages;
+
+    @Column(length = 2000)
+    private String matchedKeywords;
 
     @Enumerated(EnumType.STRING)
     private DocumentStatus status;
@@ -54,8 +69,6 @@ public class DocumentJob {
     @Lob
     @Column(columnDefinition = "CLOB")
     private String rawText;
-
-    private String textractJobId;
 
     private Instant createdAt;
 

@@ -3,6 +3,8 @@ import { useWebSocket } from './hooks/useWebSocket';
 import LiveResultFeed from './components/LiveResultFeed';
 import BatchProgressBar from './components/BatchProgressBar';
 import ReviewPage from './components/ReviewPage';
+import QueueOverview from './components/QueueOverview';
+import PacketFeed from './components/PacketFeed';
 
 const apiBase = import.meta.env.VITE_API_BASE || 'http://localhost:8080/api/v1';
 
@@ -29,7 +31,7 @@ class ErrorBoundary extends React.Component {
               <p className="hero-kicker">Document Classification System</p>
               <h1>Frontend Error</h1>
               <p className="hero-subtitle">
-                The dashboard failed to render. Check the console for details.
+                The operations dashboard failed to render. Check the console for details.
               </p>
             </div>
           </header>
@@ -43,6 +45,8 @@ class ErrorBoundary extends React.Component {
 function DashboardApp() {
   const [results, setResults] = useState([]);
   const [reviewResults, setReviewResults] = useState([]);
+  const [packets, setPackets] = useState([]);
+  const [queues, setQueues] = useState([]);
   const [connected, setConnected] = useState(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -51,22 +55,39 @@ function DashboardApp() {
   const [actionErrors, setActionErrors] = useState({});
 
   const refreshResults = useCallback(() => {
-    fetch(`${apiBase}/results?limit=50`)
+    fetch(`${apiBase}/results?limit=80`)
       .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setResults(data);
-      })
+      .then((data) => setResults(Array.isArray(data) ? data : []))
       .catch(() => setResults([]));
   }, []);
 
   const refreshReviewQueue = useCallback(() => {
     fetch(`${apiBase}/review-queue?limit=50`)
       .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setReviewResults(data);
-      })
+      .then((data) => setReviewResults(Array.isArray(data) ? data : []))
       .catch(() => setReviewResults([]));
   }, []);
+
+  const refreshPackets = useCallback(() => {
+    fetch(`${apiBase}/packets?limit=20`)
+      .then((res) => res.json())
+      .then((data) => setPackets(Array.isArray(data) ? data : []))
+      .catch(() => setPackets([]));
+  }, []);
+
+  const refreshQueues = useCallback(() => {
+    fetch(`${apiBase}/queues`)
+      .then((res) => res.json())
+      .then((data) => setQueues(Array.isArray(data) ? data : []))
+      .catch(() => setQueues([]));
+  }, []);
+
+  const refreshDashboard = useCallback(() => {
+    refreshResults();
+    refreshReviewQueue();
+    refreshPackets();
+    refreshQueues();
+  }, [refreshResults, refreshReviewQueue, refreshPackets, refreshQueues]);
 
   const approveReview = useCallback(async (jobId, documentType, reviewedBy) => {
     if (!jobId) return;
@@ -74,9 +95,7 @@ function DashboardApp() {
     try {
       const response = await fetch(`${apiBase}/review-queue/${jobId}/approve`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ documentType, reviewedBy })
       });
       if (!response.ok) {
@@ -93,6 +112,8 @@ function DashboardApp() {
         delete next[jobId];
         return next;
       });
+      refreshPackets();
+      refreshQueues();
     } catch (error) {
       console.error('Approve failed', error);
       setActionErrors((prev) => ({ ...prev, [jobId]: error.message || 'Approve failed' }));
@@ -103,7 +124,7 @@ function DashboardApp() {
         return next;
       });
     }
-  }, []);
+  }, [refreshPackets, refreshQueues]);
 
   const rejectReview = useCallback(async (jobId, reason, reviewedBy) => {
     if (!jobId) return;
@@ -111,9 +132,7 @@ function DashboardApp() {
     try {
       const response = await fetch(`${apiBase}/review-queue/${jobId}/reject`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason, reviewedBy })
       });
       if (!response.ok) {
@@ -130,6 +149,8 @@ function DashboardApp() {
         delete next[jobId];
         return next;
       });
+      refreshPackets();
+      refreshQueues();
     } catch (error) {
       console.error('Reject failed', error);
       setActionErrors((prev) => ({ ...prev, [jobId]: error.message || 'Reject failed' }));
@@ -140,7 +161,7 @@ function DashboardApp() {
         return next;
       });
     }
-  }, []);
+  }, [refreshPackets, refreshQueues]);
 
   const handleMessage = useCallback((payload) => {
     if (!payload) return;
@@ -148,55 +169,52 @@ function DashboardApp() {
       const next = [payload, ...prev.filter((item) => item.jobId !== payload.jobId)];
       return next.slice(0, 200);
     });
-  }, []);
+    refreshReviewQueue();
+    refreshPackets();
+    refreshQueues();
+  }, [refreshPackets, refreshQueues, refreshReviewQueue]);
 
-  useWebSocket((payload) => {
-    setConnected(true);
-    handleMessage(payload);
+  useWebSocket({
+    onMessage: handleMessage,
+    onStatusChange: setConnected
   });
 
   useEffect(() => {
-    refreshResults();
-    refreshReviewQueue();
-  }, [refreshResults, refreshReviewQueue]);
+    refreshDashboard();
+    const intervalId = window.setInterval(() => {
+      refreshPackets();
+      refreshQueues();
+      refreshReviewQueue();
+    }, 6000);
+    return () => window.clearInterval(intervalId);
+  }, [refreshDashboard, refreshPackets, refreshQueues, refreshReviewQueue]);
 
   const stats = useMemo(() => {
     const total = results.length;
-    const completedResults = results.filter((r) => r.status === 'COMPLETED');
-    const completed = completedResults.length;
+    const completed = results.filter((r) => r.status === 'COMPLETED').length;
     const review = results.filter((r) => r.status === 'REVIEW_REQUIRED').length;
+    const exception = results.filter((r) => r.status === 'EXCEPTION').length;
     const failed = results.filter((r) => r.status === 'FAILED' || r.status === 'REJECTED').length;
-    const avgConfidence = completed
-      ? completedResults.reduce((sum, r) => sum + (r.confidence || 0), 0) / completed
+    const processing = Math.max(0, total - completed - review - exception - failed);
+    const avgRouting = total
+      ? results.reduce((sum, item) => sum + (item.routingScore || 0), 0) / total
       : 0;
-    const reviewRate = total ? (review / total) * 100 : 0;
-    return { total, completed, review, failed, avgConfidence, reviewRate };
+    return { total, completed, review, exception, failed, processing, avgRouting };
   }, [results]);
 
-  const navSelection = useMemo(() => {
-    if (activeTab === 'review') return 'review';
-    if (statusFilter === 'COMPLETED') return 'completed';
-    if (statusFilter === 'REVIEW_REQUIRED') return 'needs_review';
-    if (statusFilter === 'FAILED') return 'failed';
-    if (statusFilter === 'REJECTED') return 'rejected';
-    return 'overview';
-  }, [activeTab, statusFilter]);
+  const queueMap = useMemo(
+    () => Object.fromEntries(queues.map((item) => [item.queueName, item])),
+    [queues]
+  );
 
   const filteredResults = useMemo(() => {
     return results.filter((result) => {
       const matchesQuery = query
-        ? `${result.fileName || ''} ${result.documentType || ''}`
+        ? `${result.fileName || ''} ${result.documentType || ''} ${result.packetName || ''}`
             .toLowerCase()
             .includes(query.toLowerCase())
         : true;
-      let matchesStatus = true;
-      if (statusFilter !== 'ALL') {
-        if (statusFilter === 'FAILED') {
-          matchesStatus = result.status === 'FAILED' || result.status === 'REJECTED';
-        } else {
-          matchesStatus = result.status === statusFilter;
-        }
-      }
+      const matchesStatus = statusFilter === 'ALL' ? true : result.status === statusFilter;
       return matchesQuery && matchesStatus;
     });
   }, [results, query, statusFilter]);
@@ -209,147 +227,130 @@ function DashboardApp() {
         <aside className="sidebar">
           <div className="sidebar-brand">
             <p>Document Classifier</p>
-            <h2>Ops Console</h2>
+            <h2>Packet Ops Console</h2>
           </div>
           <nav className="sidebar-nav">
             <button
-              className={`sidebar-link ${navSelection === 'overview' ? 'sidebar-active' : ''}`}
+              className={`sidebar-link ${activeTab === 'dashboard' ? 'sidebar-active' : ''}`}
               type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setStatusFilter('ALL');
-              }}
+              onClick={() => setActiveTab('dashboard')}
             >
               <span>Overview</span>
-              <small>All live results</small>
+              <small>Packets, queues, and live routing</small>
             </button>
             <button
-              className={`sidebar-link ${navSelection === 'review' ? 'sidebar-active' : ''}`}
+              className={`sidebar-link ${activeTab === 'review' ? 'sidebar-active' : ''}`}
               type="button"
               onClick={() => setActiveTab('review')}
             >
-              <span>Review Queue</span>
-              <small>Manual verification</small>
-            </button>
-            <button
-              className={`sidebar-link ${navSelection === 'completed' ? 'sidebar-active' : ''}`}
-              type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setStatusFilter('COMPLETED');
-              }}
-            >
-              <span>Completed</span>
-              <small>Extraction done</small>
-            </button>
-            <button
-              className={`sidebar-link ${navSelection === 'needs_review' ? 'sidebar-active' : ''}`}
-              type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setStatusFilter('REVIEW_REQUIRED');
-              }}
-            >
-              <span>Needs Review</span>
-              <small>Queued for approval</small>
-            </button>
-            <button
-              className={`sidebar-link ${navSelection === 'failed' ? 'sidebar-active' : ''}`}
-              type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setStatusFilter('FAILED');
-              }}
-            >
-              <span>Failed</span>
-              <small>Processing errors</small>
-            </button>
-            <button
-              className={`sidebar-link ${navSelection === 'rejected' ? 'sidebar-active' : ''}`}
-              type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setStatusFilter('REJECTED');
-              }}
-            >
-              <span>Rejected</span>
-              <small>Stopped by reviewer</small>
+              <span>Human Queue</span>
+              <small>{reviewResults.length} documents waiting</small>
             </button>
           </nav>
           <div className="sidebar-card">
-            <p>Pipeline Health</p>
-            <h3>{connected ? 'Streaming' : 'Idle'}</h3>
-            <span>{stats.review} pending review</span>
+            <p>Socket</p>
+            <h3>{connected ? 'Live' : 'Reconnecting'}</h3>
+            <span>{stats.processing} documents still moving through queues</span>
           </div>
           <div className="sidebar-card accent">
-            <p>Avg Confidence</p>
-            <h3>{stats.completed ? `${(stats.avgConfidence * 100).toFixed(1)}%` : '—'}</h3>
-            <span>Verified only</span>
+            <p>Avg Routing</p>
+            <h3>{stats.total ? `${(stats.avgRouting * 100).toFixed(1)}%` : '—'}</h3>
+            <span>Based on OCR and classification confidence</span>
+          </div>
+          <div className="sidebar-card">
+            <p>Bucket</p>
+            <h3>document-intake-classifier</h3>
+            <span>incoming/ to processed/ or error/</span>
           </div>
         </aside>
 
         <main className="main-panel">
           <header className="hero">
             <div>
-              <p className="hero-kicker">Document Classifier Console</p>
-              <h1>Claims Intake Pipeline</h1>
+              <p className="hero-kicker">Queue-Driven Packet Intake</p>
+              <h1>Zip Packet Classification Pipeline</h1>
               <p className="hero-subtitle">
-                Track ingestion, classification, extraction, and review outcomes in real time.
+                Upload packet zips into <strong>incoming/</strong>. The backend unpacks PDFs, renders them to
+                images for Textract OCR, classifies them with expanded keyword rules, and routes each document
+                into AI, human, or exception queues.
               </p>
             </div>
             <div className={`status-pill ${connected ? 'status-online' : 'status-offline'}`}>
-              {connected ? 'Live stream active' : 'Waiting for stream'}
+              {connected ? 'Live document events active' : 'Waiting for websocket'}
             </div>
           </header>
 
           <section className="pipeline-bar">
             <div className="pipeline-segment">
-              <p>Ingested</p>
-              <strong>{stats.total}</strong>
-              <span>S3 → SNS</span>
+              <p>Packets</p>
+              <strong>{packets.length}</strong>
+              <span>Latest packet batches</span>
             </div>
             <div className="pipeline-segment">
-              <p>Auto-classified</p>
-              <strong>{stats.completed}</strong>
-              <span>Extraction complete</span>
+              <p>Intake Queue</p>
+              <strong>{queueMap['document-intake']?.visibleMessages ?? 0}</strong>
+              <span>Incoming zips</span>
             </div>
             <div className="pipeline-segment">
-              <p>Review Queue</p>
-              <strong>{stats.review}</strong>
-              <span>Manual verification</span>
+              <p>Classification Queue</p>
+              <strong>{queueMap['document-classification']?.visibleMessages ?? 0}</strong>
+              <span>OCR + document typing</span>
             </div>
             <div className="pipeline-segment">
-              <p>Exceptions</p>
-              <strong>{stats.failed}</strong>
-              <span>Failed or rejected</span>
+              <p>Human Queue</p>
+              <strong>{queueMap['human-review']?.visibleMessages ?? 0}</strong>
+              <span>Manual review path</span>
+            </div>
+            <div className="pipeline-segment">
+              <p>Exception Queue</p>
+              <strong>{queueMap.exception?.visibleMessages ?? 0}</strong>
+              <span>Low-confidence items</span>
             </div>
           </section>
 
           {activeTab === 'dashboard' ? (
             <>
+              <BatchProgressBar
+                total={stats.total}
+                completed={stats.completed}
+                review={stats.review}
+                exception={stats.exception}
+                failed={stats.failed}
+              />
+
               <section className="controls">
                 <div className="search-block">
-                  <label htmlFor="search">Search</label>
+                  <label htmlFor="search">Search Documents</label>
                   <input
                     id="search"
                     type="text"
-                    placeholder="Search by file name or document type"
+                    placeholder="Search by file, type, or packet"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
                 <div className="filter-pill">
-                  <span>Filter</span>
-                  <strong>{statusFilter.replace('_', ' ')}</strong>
+                  <span>Status Filter</span>
+                  <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                    <option value="ALL">ALL</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                    <option value="REVIEW_REQUIRED">REVIEW_REQUIRED</option>
+                    <option value="EXCEPTION">EXCEPTION</option>
+                    <option value="FAILED">FAILED</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="QUEUED_FOR_CLASSIFICATION">QUEUED_FOR_CLASSIFICATION</option>
+                    <option value="QUEUED_FOR_AI">QUEUED_FOR_AI</option>
+                    <option value="CLASSIFYING">CLASSIFYING</option>
+                  </select>
                 </div>
-                <button className="ghost-button" type="button" onClick={refreshResults}>
+                <button className="ghost-button" type="button" onClick={refreshDashboard}>
                   Refresh
                 </button>
               </section>
 
               <section className="status-strip">
                 <div>
-                  <p>Total</p>
+                  <p>Total Docs</p>
                   <strong>{stats.total}</strong>
                 </div>
                 <div>
@@ -361,8 +362,26 @@ function DashboardApp() {
                   <strong>{stats.review}</strong>
                 </div>
                 <div>
-                  <p>Failed</p>
-                  <strong>{stats.failed}</strong>
+                  <p>Exception</p>
+                  <strong>{stats.exception + stats.failed}</strong>
+                </div>
+              </section>
+
+              <section className="dashboard-grid">
+                <div className="dashboard-panel">
+                  <div className="panel-head">
+                    <h3>Queue Overview</h3>
+                    <p>Visible and in-flight message counts from SQS.</p>
+                  </div>
+                  <QueueOverview queues={queues} />
+                </div>
+
+                <div className="dashboard-panel">
+                  <div className="panel-head">
+                    <h3>Packet Progress</h3>
+                    <p>Per-zip progress across unpacking, routing, review, and completion.</p>
+                  </div>
+                  <PacketFeed packets={packets} />
                 </div>
               </section>
 
@@ -373,10 +392,10 @@ function DashboardApp() {
 
                 <aside className="activity-panel">
                   <h3>Recent Activity</h3>
-                  <p className="activity-subtitle">Latest updates across the pipeline</p>
+                  <p className="activity-subtitle">Latest document state changes flowing through the queues.</p>
                   <div className="activity-list">
                     {recentActivity.length === 0 ? (
-                      <div className="activity-item muted">Waiting for new documents.</div>
+                      <div className="activity-item muted">Waiting for packet processing updates.</div>
                     ) : (
                       recentActivity.map((item) => (
                         <div key={item.jobId} className="activity-item">

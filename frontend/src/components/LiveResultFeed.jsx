@@ -6,7 +6,7 @@ const LiveResultFeed = ({ results }) => {
     return (
       <div className="empty-state">
         <h3>No results yet</h3>
-        <p>Upload a document to S3 or trigger the pipeline to populate results.</p>
+        <p>Upload a packet zip to the S3 incoming folder to populate the live pipeline.</p>
       </div>
     );
   }

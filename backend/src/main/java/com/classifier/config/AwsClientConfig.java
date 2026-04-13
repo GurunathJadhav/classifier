@@ -11,7 +11,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import software.amazon.awssdk.services.rekognition.RekognitionClient;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.sns.SnsClient;
+import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.textract.TextractClient;
 
 @Configuration
@@ -35,8 +35,8 @@ public class AwsClientConfig {
     }
 
     @Bean
-    public SnsClient snsClient() {
-        return SnsClient.builder()
+    public SqsClient sqsClient() {
+        return SqsClient.builder()
             .region(Region.of(awsRegion))
             .credentialsProvider(credentialsProvider())
             .build();

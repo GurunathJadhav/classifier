@@ -6,7 +6,8 @@ const docTypeOptions = [
   'CLAIMS_DOCUMENT',
   'MEDICAL_REPORT',
   'INVOICE',
-  'ID_PROOF'
+  'ID_PROOF',
+  'UNKNOWN'
 ];
 
 const ReviewPage = ({ items, onRefresh, onApprove, onReject, approving, actionErrors, apiBase }) => {
@@ -154,7 +155,7 @@ const ReviewPage = ({ items, onRefresh, onApprove, onReject, approving, actionEr
       <div className="review-header">
         <div>
           <h2>Review Queue</h2>
-          <p>Documents requiring human review before extraction.</p>
+          <p>Documents routed into the human queue because confidence landed between the configured thresholds.</p>
         </div>
         <button className="ghost-button" type="button" onClick={onRefresh}>
           Refresh Review Queue

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 const defaultUrl = 'http://localhost:8080/ws';
 const defaultTopic = '/topic/results';
 
-export const useWebSocket = (onMessageReceived) => {
+export const useWebSocket = ({ onMessage, onStatusChange }) => {
   const clientRef = useRef(null);
 
   useEffect(() => {
@@ -26,21 +26,26 @@ export const useWebSocket = (onMessageReceived) => {
           webSocketFactory: () => new SockJS(wsUrl),
           reconnectDelay: 4000,
           onConnect: () => {
+            onStatusChange?.(true);
             client.subscribe(topic, (message) => {
               try {
                 const parsed = JSON.parse(message.body);
-                onMessageReceived(parsed);
+                onMessage?.(parsed);
               } catch {
-                onMessageReceived(null);
+                onMessage?.(null);
               }
             });
-          }
+          },
+          onStompError: () => onStatusChange?.(false),
+          onWebSocketClose: () => onStatusChange?.(false),
+          onWebSocketError: () => onStatusChange?.(false)
         });
 
         client.activate();
         clientRef.current = client;
       } catch (error) {
         console.error('WebSocket init failed', error);
+        onStatusChange?.(false);
       }
     };
 
@@ -52,5 +57,5 @@ export const useWebSocket = (onMessageReceived) => {
         clientRef.current.deactivate();
       }
     };
-  }, [onMessageReceived]);
+  }, [onMessage, onStatusChange]);
 };

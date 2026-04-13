@@ -1,3 +1,5 @@
 package com.classifier.dto;
 
-public record ClassificationResult(String documentType, double confidence) {}
+import java.util.List;
+
+public record ClassificationResult(String documentType, double confidence, List<String> matchedKeywords) {}
