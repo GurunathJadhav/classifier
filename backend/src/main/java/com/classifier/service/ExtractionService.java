@@ -14,6 +14,14 @@ public class ExtractionService {
 
     public DocumentJob completeFromRawText(DocumentJob job) {
         ExtractedFields fields = fieldParserService.parse(job.getRawText());
-        return jobService.completeJob(job, fields);
+        
+        String spokenKey = fields.spokenKey() != null ? fields.spokenKey() : job.getSpokenKey();
+        String coverageId = fields.coverageId() != null ? fields.coverageId() : job.getCoverageId();
+
+        ExtractedFields merged = new ExtractedFields(
+            coverageId, spokenKey, fields.policyNo(), fields.claimNo(), fields.dateOfService()
+        );
+
+        return jobService.completeJob(job, merged);
     }
 }

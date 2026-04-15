@@ -2,6 +2,7 @@ package com.classifier.service;
 
 import com.classifier.dto.ClassificationResult;
 import com.classifier.dto.DocumentQueueMessage;
+import com.classifier.dto.ExtractedFields;
 import com.classifier.dto.TextExtractionResult;
 import com.classifier.entity.DocumentJob;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ public class ClassificationOrchestrator {
     private final S3DocumentService s3DocumentService;
     private final TextExtractionService textExtractionService;
     private final DocumentClassifierService classifierService;
+    private final FieldParserService fieldParserService;
     private final DocumentJobService jobService;
     private final SqsMessagePublisherService messagePublisherService;
     private final ResultService resultService;
@@ -48,6 +50,7 @@ public class ClassificationOrchestrator {
             byte[] content = s3DocumentService.download(job.getS3Bucket(), job.getS3Key());
             TextExtractionResult extraction = textExtractionService.extract(job.getS3Key(), content);
             ClassificationResult classification = classifierService.classify(extraction.text());
+            ExtractedFields fields = fieldParserService.parse(extraction.text(), extraction.queries());
             double normalizedTextract = normalizeConfidence(extraction.averageConfidence());
 
             double routingScore;
@@ -71,7 +74,7 @@ public class ClassificationOrchestrator {
                 String.format("%.2f", routingScore)
             );
 
-            DocumentJob updated = jobService.updateExtractionAndClassification(job, extraction, classification, routingScore);
+            DocumentJob updated = jobService.updateExtractionAndClassification(job, extraction, classification, fields, routingScore);
 
             if (routingScore >= aiThreshold) {
                 DocumentJob queued = jobService.queueForAi(updated, routingScore, "ai-processing");

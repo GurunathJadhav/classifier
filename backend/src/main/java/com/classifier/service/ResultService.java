@@ -20,6 +20,7 @@ public class ResultService {
     public DocumentResult build(DocumentJob job) {
         ExtractedFields fields = new ExtractedFields(
             job.getCoverageId(),
+            job.getSpokenKey(),
             job.getPolicyNo(),
             job.getClaimNo(),
             job.getDateOfService()

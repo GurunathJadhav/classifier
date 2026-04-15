@@ -110,6 +110,7 @@ const DocumentCard = ({ result, actions, extra }) => {
         <p className="fields-title">Extracted Fields</p>
         <div className="fields-grid">
           {result.fields?.policyNo     && <FieldRow label="Policy No"        value={result.fields.policyNo} />}
+          {result.fields?.spokenKey    && <FieldRow label="Spoken Key"       value={result.fields.spokenKey} />}
           {result.fields?.coverageId   && <FieldRow label="Coverage ID"       value={result.fields.coverageId} />}
           {result.fields?.claimNo      && <FieldRow label="Claim No"          value={result.fields.claimNo} />}
           {result.fields?.dateOfService && <FieldRow label="Date of Service"  value={result.fields.dateOfService} />}

@@ -53,6 +53,7 @@ public class DocumentJobService {
         DocumentJob job,
         TextExtractionResult extractionResult,
         ClassificationResult classificationResult,
+        ExtractedFields fields,
         double routingScore
     ) {
         job.setRawText(extractionResult.text());
@@ -62,6 +63,15 @@ public class DocumentJobService {
         job.setConfidence(classificationResult.confidence());
         job.setMatchedKeywords(String.join(", ", classificationResult.matchedKeywords()));
         job.setRoutingScore(routingScore);
+        
+        if (fields != null) {
+            job.setCoverageId(fields.coverageId());
+            job.setSpokenKey(fields.spokenKey());
+            job.setPolicyNo(fields.policyNo());
+            job.setClaimNo(fields.claimNo());
+            job.setDateOfService(fields.dateOfService());
+        }
+        
         return repository.save(job);
     }
 
@@ -113,6 +123,7 @@ public class DocumentJobService {
     public DocumentJob completeJob(DocumentJob job, ExtractedFields fields) {
         if (fields != null) {
             job.setCoverageId(fields.coverageId());
+            job.setSpokenKey(fields.spokenKey());
             job.setPolicyNo(fields.policyNo());
             job.setClaimNo(fields.claimNo());
             job.setDateOfService(fields.dateOfService());

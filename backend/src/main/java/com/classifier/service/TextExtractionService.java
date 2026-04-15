@@ -17,6 +17,8 @@ import software.amazon.awssdk.services.textract.model.Block;
 import software.amazon.awssdk.services.textract.model.BlockType;
 import software.amazon.awssdk.services.textract.model.Document;
 import software.amazon.awssdk.services.textract.model.FeatureType;
+import software.amazon.awssdk.services.textract.model.QueriesConfig;
+import software.amazon.awssdk.services.textract.model.Query;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -62,6 +64,7 @@ public class TextExtractionService {
 
     private TextExtractionResult extractPdfWithTextract(byte[] content) throws IOException {
         StringBuilder text = new StringBuilder();
+        java.util.Map<String, String> pdfQueries = new java.util.HashMap<>();
         double confidenceSum = 0.0;
         int confidenceCount = 0;
         int pages = 0;
@@ -79,6 +82,7 @@ public class TextExtractionService {
                 if (!pageResult.text().isBlank()) {
                     text.append(pageResult.text()).append(System.lineSeparator());
                 }
+                pdfQueries.putAll(pageResult.queries());
                 if (pageResult.averageConfidence() > 0) {
                     confidenceSum += pageResult.averageConfidence();
                     confidenceCount++;
@@ -87,13 +91,24 @@ public class TextExtractionService {
         }
 
         double averageConfidence = confidenceCount == 0 ? 0.0 : confidenceSum / confidenceCount;
-        return new TextExtractionResult(text.toString().trim(), averageConfidence, pages);
+        return new TextExtractionResult(text.toString().trim(), averageConfidence, pages, pdfQueries);
     }
 
     private TextExtractionResult analyzeImage(byte[] bytes, int totalPages) {
+        QueriesConfig queriesConfig = QueriesConfig.builder()
+            .queries(
+                Query.builder().text("What is the alphanumeric spoken key at the top right?").alias("SPOKEN_KEY").build(),
+                Query.builder().text("What is the 9-digit coverage id at the top left?").alias("COVERAGE_ID").build(),
+                Query.builder().text("What is the policy number?").alias("POLICY_NO").build(),
+                Query.builder().text("What is the claim number?").alias("CLAIM_NO").build(),
+                Query.builder().text("What is the date of service or DOS?").alias("DATE_OF_SERVICE").build()
+            )
+            .build();
+
         AnalyzeDocumentRequest request = AnalyzeDocumentRequest.builder()
             .document(Document.builder().bytes(SdkBytes.fromByteArray(bytes)).build())
-            .featureTypes(FeatureType.FORMS, FeatureType.TABLES)
+            .featureTypes(FeatureType.FORMS, FeatureType.TABLES, FeatureType.QUERIES)
+            .queriesConfig(queriesConfig)
             .build();
 
         AnalyzeDocumentResponse response = textractClient.analyzeDocument(request);
@@ -102,8 +117,34 @@ public class TextExtractionService {
 
     private TextExtractionResult mapResponse(List<Block> blocks, int totalPages) {
         StringBuilder text = new StringBuilder();
+        java.util.Map<String, String> queryAnswers = new java.util.HashMap<>();
         double confidenceSum = 0.0;
         int confidenceCount = 0;
+
+        java.util.Map<String, Block> blockMap = new java.util.HashMap<>();
+        for (Block block : blocks) {
+            if (block.id() != null) {
+                blockMap.put(block.id(), block);
+            }
+        }
+
+        for (Block block : blocks) {
+            if (block.blockTypeAsString().equals("QUERY") && block.query() != null) {
+                String alias = block.query().alias();
+                if (block.relationships() != null) {
+                    for (software.amazon.awssdk.services.textract.model.Relationship rel : block.relationships()) {
+                        if ("ANSWER".equals(rel.typeAsString()) && rel.ids() != null) {
+                            for (String id : rel.ids()) {
+                                Block answerBlock = blockMap.get(id);
+                                if (answerBlock != null && answerBlock.text() != null) {
+                                    queryAnswers.put(alias, answerBlock.text().trim());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         for (Block block : blocks) {
             if (block.blockType() == BlockType.LINE && block.text() != null) {
@@ -116,6 +157,6 @@ public class TextExtractionService {
         }
 
         double averageConfidence = confidenceCount == 0 ? 0.0 : confidenceSum / confidenceCount;
-        return new TextExtractionResult(text.toString().trim(), averageConfidence, totalPages);
+        return new TextExtractionResult(text.toString().trim(), averageConfidence, totalPages, queryAnswers);
     }
 }

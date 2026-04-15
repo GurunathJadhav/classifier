@@ -53,6 +53,8 @@ public class DocumentJob {
 
     private String coverageId;
 
+    private String spokenKey;
+
     private String policyNo;
 
     private String claimNo;
